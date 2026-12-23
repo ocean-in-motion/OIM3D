@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { camera, askMotion, CLOSE } from './camera.js';
+import { camera, askMotion, SHOTS as CLOSE } from './camera.js';
 import { N, NAMES, STEP, wrap, plateFor } from './geometry.js';
 import { cutout, place, picture, shrink, toBlob } from './vision.js';
 import * as rm from './room.js';
@@ -117,12 +117,12 @@ const frames = () => ext().map(p => ({ a: +p.slot.slice(1) * STEP, blob: p[best(
 const refresh = () => { if (S.big === 'spin' && viewer?.update) return viewer.update(frames()); const p = get(S.big), i = $('.look > img'); if (p && i) { const u = show(p); if (i.src !== u) i.src = u; } else if (S.big === 'spin') lookBox(); };
 const cell = k => { const p = get(k), busy = S.cutting === k, t = !p ? '' : k === (S.car.main || 'e2') ? '<span class="tag star">Main</span>' : p.blurry ? '<span class="tag busy">Blurry</span>' : p.hd ? '<span class="tag">HD ✓</span>' : ''; return `<button class="cell" data-a="big" data-k="${k}" aria-pressed="${S.big === k}" aria-label="${esc(slotName(k))}${p ? '' : ', not taken'}">${p ? `<img alt="" src="${show(p, true)}">` + (busy ? '<span class="tag busy">Editing</span>' : t) : `<span class="soft">${k[0] === 'e' ? +k.slice(1) + 1 : esc(slotName(k))}</span>`}</button>`; };
 function grids() {
-  const e = ext().length, c = CLOSE.filter(q => get('c-' + q[0])).length, f = get('pano'), l = pr.link(), pn = ext().filter(p => p.proSrc).length;
+  const e = ext().length, f = get('pano'), l = pr.link(), pn = ext().filter(p => p.proSrc).length;
   morph($('.grids'), `<div class="seg" role="group" aria-label="Background">${(l || pn ? [['cut', 'Phone cut'], ['pro', 'Photoroom'], ['', 'Original']] : [['cut', 'Showroom'], ['', 'Original']]).map(b => `<button data-a="bg" data-v="${b[0]}" aria-pressed="${S.bg === b[0]}">${b[1]}</button>`).join('')}</div>
   ${S.bg === 'pro' && e ? (S.pro ? `<p class="soft" role="status">Photoroom is working: ${S.pro}</p>` : l ? (pn < e ? `<button class="main" data-a="pro">Cut out ${e - pn} photo${e - pn > 1 ? 's' : ''} with Photoroom</button>` : '') + (l.sandbox ? '<p class="soft" style="font-size:14px">Testing mode: Photoroom adds a watermark and allows about 100 photos a day.</p>' : '') : '') : ''}
-  <section class="sect"><div><h2>Exterior 360 <span class="soft">${e}/${N}</span></h2><button class="go" data-a="big" data-k="spin">Spin it</button></div><div class="grid">${[...Array(N).keys()].map(i => cell('e' + i)).join('')}</div></section>
-  <section class="sect"><div><h2>Close-ups <span class="soft">${c}/${CLOSE.length}</span></h2>${c < CLOSE.length ? `<button class="go" data-a="closeups">${c ? 'Continue' : 'Start'}</button>` : ''}</div><div class="grid">${CLOSE.map(q => cell('c-' + q[0])).join('')}</div></section>
-  <section class="sect"><div><h2>Interior 360</h2><button class="go" data-a="big" data-k="pano">${f ? 'Look around' : 'Add'}</button></div></section>
+  <section class="sect"><div><h2>Exterior 360 <span class="soft">${e}/${N}</span></h2><span class="two-b">${e ? '<button class="over" data-a="redo" data-g="ext">Start over</button>' : ''}<button class="go" data-a="big" data-k="spin">Spin it</button></span></div><div class="grid">${[...Array(N).keys()].map(i => cell('e' + i)).join('')}</div></section>
+  ${['out', 'in'].map(g => { const all = CLOSE.filter(q => q[2] === g), c = all.filter(q => get('c-' + q[0])).length; return `<section class="sect"><div><h2>${BATCH[g]} <span class="soft">${c}/${all.length}</span></h2><span class="two-b">${c ? `<button class="over" data-a="redo" data-g="${g}">Start over</button>` : ''}${c < all.length ? `<button class="go" data-a="closeups" data-g="${g}">${c ? 'Continue' : 'Start'}</button>` : ''}</span></div><div class="grid">${all.map(q => cell('c-' + q[0])).join('')}</div></section>`; }).join('')}
+  <section class="sect"><div><h2>Interior 360</h2><span class="two-b">${f ? '<button class="over" data-a="redo" data-g="pano">Start over</button>' : ''}<button class="go" data-a="big" data-k="pano">${f ? 'Look around' : 'Add'}</button></span></div></section>
   ${upBox()}<button data-a="send" ${S.photos.length ? '' : 'disabled'}>Save or share the photos</button>`);
 }
 const pack = () => { const l = order().filter(p => p.hd).map(p => { const k = p.slot[0] === 'e' ? best(p) : ''; return { slot: p.slot, label: slotName(p.slot).replace(/^\d+\. /, ''), sig: [k, k && p[k + 'Look'], p.at].join('|'), blob: k ? p[k] : p.hd, shrink: !k }; }), f = get('pano'); if (f) l.push({ slot: 'pano', label: 'Interior 360', sig: String(f.at), blob: f.hd }); return l; };
@@ -162,12 +162,21 @@ async function cutAll() {
 }
 const paint = () => grids();
 
-async function shoot(mode, only) {
-  const motion = askMotion(); viewer?.stop(); viewer = null; S.view = 'cam'; document.documentElement.requestFullscreen?.().then(() => screen.orientation.lock?.('landscape')).catch(() => {}); const noMotion = await motion !== 'granted';
+async function shoot(mode, only, group, fresh) {
+  const motion = askMotion(); viewer?.stop(); viewer = null; S.view = 'cam'; document.documentElement.requestFullscreen?.().then(() => screen.orientation.lock?.('landscape')).catch(() => {}); const noMotion = await motion !== 'granted', back = S.photos, fit = S.car.fit; let old = null; if (fresh) { old = inBatch(fresh); S.photos = S.photos.filter(p => !old.includes(p)); if (fresh === 'ext') delete S.car.fit; } if (only && mode === 'close') group = CLOSE.find(q => 'c-' + q[0] === only)?.[2];
   navigator.storage?.persist?.().catch(() => {}); const c = S.car;
-  await camera({ root: app, car: c, photos: S.photos, mode, only, toast, noMotion, save: async p => { c.touched = Date.now(); for (const k of ['cut', 'pro']) for (const q of ['', 'Thumb', 'Src', 'At', 'Look']) delete p[k + q]; delete p.nocut; delete p.nopro; await store(p); await saveCar(); },
+  await camera({ root: app, car: c, photos: S.photos, mode, only, group, toast, noMotion, save: async p => { if (old) { const gone = old.filter(o => !S.photos.some(q => q.id === o.id)); old = null; await Promise.all(gone.map(o => db.delPhoto(o.id))); } c.touched = Date.now(); for (const k of ['cut', 'pro']) for (const q of ['', 'Thumb', 'Src', 'At', 'Look']) delete p[k + q]; delete p.nocut; delete p.nopro; await store(p); await saveCar(); },
     thumbs: () => S.photos.filter(p => p.slot !== 'pano').sort((a, b) => b.at - a.at).map(p => `<button class="cell" data-open="${p.slot}" aria-label="${esc(slotName(p.slot))}"><img alt="" src="${url(p, 'thumb')}"><span class="tag ${p.blurry && p.state !== 'busy' ? 'busy' : p.hd && (!p.state || p.state === 'ok') ? '' : p.state === 'busy' ? 'busy' : 'wait'}">${p.blurry && p.state !== 'busy' ? 'Blurry' : p.hd && (!p.state || p.state === 'ok') ? 'HD ✓' : p.state === 'busy' ? 'Saving HD' : 'Preview'}</span></button>`).join(''),
-    done: to => { screen.orientation?.unlock?.(); S.view = 'car'; S.big = to || (mode === 'ext' ? 'spin' : S.big); S.zoom = false; carPage(); cutAll(); } });
+    done: to => { if (old) { S.photos = back; if (fit) S.car.fit = fit; } screen.orientation?.unlock?.(); S.view = 'car'; S.big = to || (mode === 'ext' ? 'spin' : S.big); S.zoom = false; carPage(); cutAll(); } });
+}
+// The four batches. Each one can be started over without touching the others.
+const BATCH = { ext: 'Exterior 360', out: 'Exterior close-ups', in: 'Interior close-ups', pano: 'Interior 360' };
+const inBatch = g => S.photos.filter(p => g === 'ext' ? p.slot[0] === 'e' : g === 'pano' ? p.slot === 'pano' : CLOSE.some(q => q[2] === g && 'c-' + q[0] === p.slot));
+const closeAsk = () => document.getElementById('ask')?.remove();
+function ask(g) {
+  closeAsk(); const n = inBatch(g).length, d = document.createElement('div'); d.id = 'ask'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'Start over');
+  d.innerHTML = `<div><h2>Start over with ${BATCH[g][0].toLowerCase() + BATCH[g].slice(1)}?</h2><p>${g === 'pano' ? 'Your current one stays until you choose a new photo.' : `Your ${n} photo${n > 1 ? 's' : ''} will be replaced. ${n > 1 ? 'They stay' : 'It stays'} until you take the first new one, so you can still back out.`} The other batches won't change.${S.car.sentAt ? ' The site keeps its photos until you send again.' : ''}</p><button class="main" data-a="redoyes" data-g="${g}">Start over</button><button data-a="redono">Keep them</button></div>`;
+  d.onclick = e => { if (e.target === d) closeAsk(); }; d.onkeydown = e => { if (e.key === 'Escape') closeAsk(); }; app.append(d); d.querySelector('[data-a=redono]').focus();
 }
 async function addPano() {
   const i = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' }); i.onchange = async () => {
@@ -185,7 +194,7 @@ async function send(b) {
 }
 const acts = {
   home, settings, up: upload, pull: () => { S.pulled = 0; pull(S.sites.list.find(x => x.id === S.sites.on)); }, openr: b => openRemote(b.dataset.id), dropsite: async b => { await st.drop(b.dataset.id); settings(); }, joinyes: async b => { b.disabled = true; try { const s = await st.connect(S.join); S.onSite = undefined; await home(); toast(`${s.n} is connected`); } catch (e) { toast(e.message); b.disabled = false; } }, logo, nologo: async () => { await rm.save({ logo: null, stamp: Date.now() }); showroom(); }, roomset: async b => { await rm.save({ [b.dataset.k]: b.dataset.v }); showroom(); }, pro: proAll, unlink: () => { pr.unlink(); settings(); }, recheck: b => { const l = pr.link(); linkUp(l.url, l.code, b); }, new: form, vin: lookup, addpano: addPano, send, open: b => openCar(b.dataset.id), big: b => { S.big = b.dataset.k; S.zoom = false; lookBox(); if (innerWidth < 820) scrollTo({ top: 0, behavior: 'smooth' }); },
-  shoot: () => shoot('ext'), closeups: () => shoot('close'), one: () => shoot(S.big[0] === 'e' ? 'ext' : 'close', S.big), bg: b => { S.bg = b.dataset.v; paint(); refresh(); }, zoom: () => { S.zoom = !S.zoom; lookBox(); if (S.zoom) { const l = $('.look'); l.scrollTo(l.clientWidth * .8, l.clientHeight * .7); } },
+  shoot: () => shoot('ext'), closeups: b => shoot('close', null, b.dataset.g), redo: b => ask(b.dataset.g), redoyes: b => { const g = b.dataset.g; closeAsk(); g === 'pano' ? addPano() : g === 'ext' ? shoot('ext', null, null, 'ext') : shoot('close', null, g, g); }, redono: () => closeAsk(), one: () => shoot(S.big[0] === 'e' ? 'ext' : 'close', S.big), bg: b => { S.bg = b.dataset.v; paint(); refresh(); }, zoom: () => { S.zoom = !S.zoom; lookBox(); if (S.zoom) { const l = $('.look'); l.scrollTo(l.clientWidth * .8, l.clientHeight * .7); } },
   main: async () => { S.car.main = S.big; S.car.touched = Date.now(); await saveCar(); paint(); toast('This is now the main photo'); },
   setview: async () => { const p = get('pano'); if (!viewer || !p) return; p.view = viewer.get(); await store(p); S.car.touched = Date.now(); await saveCar(); paint(); toast('Opening view saved'); },
   del: async () => { const p = get(S.big), k = S.big; if (!p) return; S.photos = S.photos.filter(q => q !== p); await db.delPhoto(p.id); S.car.touched = Date.now(); await saveCar(); grids(); lookBox(); const c = S.car; toast(`${slotName(k)} deleted`, 'Undo', async () => { await store(p); if (S.car === c) { S.photos.push(p); await saveCar(); grids(); lookBox(); } }); },

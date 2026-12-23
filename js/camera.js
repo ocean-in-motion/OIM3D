@@ -1,13 +1,13 @@
 // The guided camera: exterior 360 and close-ups.
 import { N, STEP, NAMES, target, pose, offAngle, wrap, lined, nearest } from './geometry.js';
 import { findCar, sharpness, shrink, toBlob } from './vision.js';
-export const CLOSE = [['wheel', 'Front wheel'], ['light', 'Headlight'], ['tail', 'Taillight'], ['damage', 'Damage'], ['dash', 'Dash'], ['miles', 'Odometer'], ['front', 'Front seats'], ['back', 'Back seats'], ['cargo', 'Cargo area']];
+export const SHOTS = [['wheel', 'Front wheel', 'out'], ['light', 'Headlight', 'out'], ['tail', 'Taillight', 'out'], ['damage', 'Damage', 'out'], ['dash', 'Dash', 'in'], ['miles', 'Odometer', 'in'], ['front', 'Front seats', 'in'], ['back', 'Back seats', 'in'], ['cargo', 'Cargo area', 'in']];
 const NOM = 'Motion access is off, so the walk-around dot and level won\'t show.';
 const GO = '#5BE38B', $ = (r, s) => r.querySelector(s);
 const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
 
-export async function camera({ root, car, photos, mode, only, save, thumbs, done, toast, noMotion }) {
-  const has = k => photos.some(p => p.slot === k);
+export async function camera({ root, car, photos, mode, only, group, save, thumbs, done, toast, noMotion }) {
+  const CLOSE = SHOTS.filter(c => !group || c[2] === group), has = k => photos.some(p => p.slot === k);
   let dir = has('e1') && !has('e15') ? 1 : -1; // which way they're walking, until the phone's motion says otherwise
   const after = i => { for (let q = 1; q <= N; q++) { const j = (i + dir * q + N * 2) % N; if (!has('e' + j)) return j; } return -1; };
   let slot = only && mode === 'ext' ? +only.slice(1) : has('e0') ? Math.max(0, after(0)) : 0;
