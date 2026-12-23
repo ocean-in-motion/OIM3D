@@ -14,7 +14,8 @@ export function target(type, angle, aspect, k = 1) {
   const [L, W, H] = SIZES[type] || SIZES.car, D = L * F / 0.84 + W / 2, cam = 1.35;
   const c = Math.cos(angle * RAD), s = Math.sin(angle * RAD), pts = [];
   const add = (x, y, z) => { const d = D - (x * c + y * s); pts.push([F * (-x * s + y * c) / d, F * (cam - z) / d * aspect]); };
-  for (const [x, y] of [[.5, .3], [.44, .47], [-.44, .47], [-.5, .3], [-.5, -.3], [-.44, -.47], [.44, -.47], [.5, -.3]]) { add(x * L, y * W, 0); add(x * L, y * W, H * .5); }
+  for (const [x, y] of [[.5, .3], [.44, .47], [-.44, .47], [-.5, .3], [-.5, -.3], [-.44, -.47], [.44, -.47], [.5, -.3]]) { add(x * L, y * W, .32); add(x * L, y * W, H * .5); }
+  for (const [x, y] of [[.36, .47], [-.36, .47], [-.36, -.47], [.36, -.47]]) add(x * L, y * W, 0); // where the tires touch the ground
   for (const [x, y] of [[.08, .36], [-.36, .36], [-.36, -.36], [.08, -.36]]) add(x * L, y * W, H);
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const h = Math.min(.86, (Math.max(...ys) - Math.min(...ys)) * k), w = Math.min(.9, Math.max(...xs) - Math.min(...xs));
@@ -33,21 +34,24 @@ export function pose(alpha, beta, gamma, screenAngle) {
 // How far off-centre the car is, as an angle.
 export const offAngle = off => Math.atan(off / F) / RAD;
 
-// One direction at a time, biggest problem first.
-export function advise({ box, goal, angleErr, pitch, roll, sensors }) {
-  const r = { angle: !sensors || Math.abs(angleErr) <= 5, dist: false, aim: false, level: !sensors || Math.abs(roll) <= 2, text: '' };
-  if (box) {
-    const h = box.y1 - box.y0, w = box.x1 - box.x0, ratio = Math.max(h / goal.h, w / goal.w > 1.12 ? w / goal.w : 0);
-    const cut = box.x0 < .012 || box.x1 > .988 || box.y0 < .012 || box.y1 > .988;
-    r.dist = !cut && ratio > .91 && ratio < 1.09; r.aim = Math.abs((box.x0 + box.x1) / 2 - .5) < .045;
-    r.close = cut || ratio >= 1.09;
-  }
-  if (sensors && !r.angle) r.text = angleErr > 0 ? 'Walk right to the next dot' : 'Walk left to the next dot';
-  else if (!box) r.text = 'Point at the car';
-  else if (!r.dist) r.text = r.close ? 'Step back' : 'Step closer';
-  else if (!r.aim) r.text = (box.x0 + box.x1) / 2 > .5 ? 'Aim a little right' : 'Aim a little left';
-  else if (sensors && pitch < -13) r.text = 'Lower the phone';
-  else if (sensors && pitch > 6) r.text = 'Raise the phone';
-  else if (!r.level) r.text = 'Level the phone';
-  r.ok = !r.text; return r;
+// Is the car sitting where the lines are? Judged exactly the way a person would: roof on the roof line, tires on the tire line, car on the center line.
+export function lined({ box, goal, roll, sensors }) {
+  const level = !sensors || Math.abs(roll) <= 2.5; if (!box) return { roof: false, tires: false, mid: false, level, ok: false };
+  const roof = Math.abs(box.y0 - goal.y0) < .065, tires = Math.abs(box.y1 - goal.y1) < .065, mid = Math.abs((box.x0 + box.x1) / 2 - .5) < .045;
+  return { roof, tires, mid, level, ok: roof && tires && mid && level };
+}
+// The next photo is always the nearest spot not taken yet, so it doesn't matter which way someone walks.
+export function nearest(angle, missing, now) {
+  if (!missing.length) return -1; const d = i => Math.abs(wrap(angle - i * STEP)), best = missing.reduce((a, b) => d(b) < d(a) ? b : a);
+  return missing.includes(now) && d(now) - d(best) < 5 ? now : best;
+}
+// The showroom picture was rendered with this camera, so a car placed with it stands on the floor.
+export const ROOM = { F: .655, horizon: .42, cam: 1.35, aspect: 16 / 9 };
+export function stand(type, angle, k = 1) {
+  const [L, W, H0] = SIZES[type] || SIZES.car, H = H0 * k, D = L * F / 0.84 + W / 2, c = Math.cos(angle * RAD), s = Math.sin(angle * RAD);
+  const at = (x, y, z = 0) => { const d = D - (x * c + y * s); return [.5 + ROOM.F * (-x * s + y * c) / d, ROOM.horizon + ROOM.F * (ROOM.cam - z) / d * ROOM.aspect]; }, pts = [];
+  for (const [x, y] of [[.5, .3], [.44, .47], [-.44, .47], [-.5, .3], [-.5, -.3], [-.44, -.47], [.44, -.47], [.5, -.3]]) pts.push(at(x * L, y * W, .32), at(x * L, y * W, H * .5));
+  for (const x of [.36, -.36]) for (const y of [.47, -.47]) pts.push(at(x * L, y * W)); for (const x of [.08, -.36]) for (const y of [.36, -.36]) pts.push(at(x * L, y * W, H));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), oval = (l, w, x = 0, y = 0) => Array.from({ length: 28 }, (_, i) => { const t = i / 28 * 2 * Math.PI, q = v => Math.sign(v) * Math.abs(v) ** .45; return at(x + q(Math.cos(t)) * l / 2, y + q(Math.sin(t)) * w / 2); });
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), soft: oval(L * 1.06, W * 1.18), core: oval(L * .9, W * .86), tires: [[.3, .43], [.3, -.43], [-.3, .43], [-.3, -.43]].map(([x, y]) => oval(L * .1, W * .16, x * L, y * W)) };
 }

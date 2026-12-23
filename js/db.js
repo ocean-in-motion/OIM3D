@@ -1,13 +1,14 @@
 // Everything is saved on the phone first, so a crash or lost signal never loses a photo.
-const PICS = ['hd', 'thumb', 'cut', 'cutThumb', 'pro', 'proThumb'];
+const PICS = ['hd', 'thumb', 'cut', 'cutThumb', 'pro', 'proThumb', 'cutSrc', 'proSrc'];
 let dbp;
 const open = () => dbp ||= new Promise((ok, no) => {
-  const r = indexedDB.open('oim3d', 1);
-  r.onupgradeneeded = () => {
-    r.result.createObjectStore('cars', { keyPath: 'id' });
-    r.result.createObjectStore('photos', { keyPath: 'id' }).createIndex('car', 'car');
+  const r = indexedDB.open('oim3d', 2);
+  r.onupgradeneeded = e => {
+    if (e.oldVersion < 1) { r.result.createObjectStore('cars', { keyPath: 'id' }); r.result.createObjectStore('photos', { keyPath: 'id' }).createIndex('car', 'car'); }
+    if (e.oldVersion < 2) r.result.createObjectStore('prefs', { keyPath: 'k' });
   };
-  r.onsuccess = () => ok(r.result);
+  r.onblocked = () => no(new Error('Close other OIM3D tabs, then reload'));
+  r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); };
   r.onerror = () => no(r.error);
 });
 const run = async (store, mode, fn) => {
@@ -28,3 +29,6 @@ export const photosOf = async id => (await run('photos', 'readonly', s => s.inde
 export const putPhoto = async p => { const q = await pack(p); return run('photos', 'readwrite', s => s.put(q)); };
 export const delPhoto = id => run('photos', 'readwrite', s => s.delete(id));
 export const delCar = async id => { for (const p of await photosOf(id)) await delPhoto(p.id); return run('cars', 'readwrite', s => s.delete(id)); };
+const thaw = v => { for (const k in v) if (v[k]?.bytes) v[k] = new Blob([v[k].bytes], { type: v[k].type }); return v; };
+export const getPref = async k => thaw((await run('prefs', 'readonly', s => s.get(k)))?.v ?? null);
+export const setPref = async (k, v) => { const o = { ...v }; for (const q in o) if (o[q] instanceof Blob) o[q] = { type: o[q].type, bytes: await o[q].arrayBuffer() }; return run('prefs', 'readwrite', s => s.put({ k, v: o })); };
