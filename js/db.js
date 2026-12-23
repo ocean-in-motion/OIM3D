@@ -1,4 +1,5 @@
 // Everything is saved on the phone first, so a crash or lost signal never loses a photo.
+const PICS = ['hd', 'thumb', 'cut', 'cutThumb', 'pro', 'proThumb'];
 let dbp;
 const open = () => dbp ||= new Promise((ok, no) => {
   const r = indexedDB.open('oim3d', 1);
@@ -18,8 +19,8 @@ const run = async (store, mode, fn) => {
   });
 };
 // Safari has trouble keeping Blobs in IndexedDB, so images are stored as bytes.
-const pack = async p => { const o = { ...p }; for (const k of ['hd', 'thumb', 'cut', 'cutThumb']) if (o[k] instanceof Blob) o[k] = { type: o[k].type, bytes: await o[k].arrayBuffer() }; return o; };
-const unpack = p => { for (const k of ['hd', 'thumb', 'cut', 'cutThumb']) if (p[k]?.bytes) p[k] = new Blob([p[k].bytes], { type: p[k].type }); return p; };
+const pack = async p => { const o = { ...p }; for (const k of PICS) if (o[k] instanceof Blob) o[k] = { type: o[k].type, bytes: await o[k].arrayBuffer() }; return o; };
+const unpack = p => { for (const k of PICS) if (p[k]?.bytes) p[k] = new Blob([p[k].bytes], { type: p[k].type }); return p; };
 
 export const cars = async () => (await run('cars', 'readonly', s => s.getAll())).map(c => c.cover?.bytes ? { ...c, cover: new Blob([c.cover.bytes], { type: c.cover.type }) } : c);
 export const putCar = c => run('cars', 'readwrite', s => s.put(c));

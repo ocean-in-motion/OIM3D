@@ -10,10 +10,11 @@ Runs in Safari and Chrome on a phone. No build step: the files here are the app.
 - Close-ups with a level, a blur check on the full photo, and retakes
 - Interior 360: add a photo from any 360 camera, look around, set the opening view
 - Studio backgrounds made on the phone, with the original kept
+- Photoroom cutouts through a private Supabase function (`supabase/functions/cutout`), run only when asked
 - Every photo saved on the phone first, then shared or saved as one zip
 
 ## Not built yet
-- Photoroom cutouts, dealer website connection, logins, cloud backup, direct 360 camera control, store apps
+- Dealer website connection, logins, cloud backup, direct 360 camera control, store apps
 
 ## Files
 - `js/geometry.js` guide math (test: `node tests/geometry.test.mjs`)

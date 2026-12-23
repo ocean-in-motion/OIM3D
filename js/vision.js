@@ -40,11 +40,7 @@ function refine(m, g, w, h, r, eps) {
   for (let i = 0; i < m.length; i++) { a[i] = (cm[i] - mg[i] * mm[i]) / (cg[i] - mg[i] * mg[i] + eps); b[i] = mm[i] - a[i] * mg[i]; }
   const A = B(a), C = B(b); return m.map((_, i) => A[i] * g[i] + C[i]);
 }
-// Cut the car out of an exterior photo and stand it in the studio. Same floor and centre every time, so the spin stays steady.
-export async function studio(blob, goal) {
-  const im = await picture(blob), W = im.naturalWidth, H = im.naturalHeight, box = await findCar(im, W, H);
-  if (!box) throw new Error('No car found in this photo');
-  const pw = (box.x1 - box.x0) * .07, phh = (box.y1 - box.y0) * .09, x0 = Math.max(0, box.x0 - pw) * W, y0 = Math.max(0, box.y0 - phh) * H, cw = Math.min(1, box.x1 + pw) * W - x0, ch = Math.min(1, box.y1 + phh) * H - y0;
+async function phoneCut(im, x0, y0, cw, ch) {
   const s = canvas(320, 320).getContext('2d', { willReadFrequently: true }); s.imageSmoothingQuality = 'high'; s.drawImage(im, x0, y0, cw, ch, 0, 0, 320, 320);
   const data = s.getImageData(0, 0, 320, 320).data, m = await call('mask', { data }, [data.buffer]);
   const mc = canvas(320, 320), mx = mc.getContext('2d'), md = mx.createImageData(320, 320);
@@ -54,17 +50,34 @@ export async function studio(blob, goal) {
   const n = rw * rh, g = new Float32Array(n), a = new Float32Array(n);
   for (let i = 0; i < n; i++) { g[i] = (gd[i * 4] * .3 + gd[i * 4 + 1] * .59 + gd[i * 4 + 2] * .11) / 255; a[i] = out.data[i * 4] / 255; }
   const f = refine(a, g, rw, rh, 7, 4e-4);
-  let top = rh, bot = 0, lft = rw, rgt = 0;
-  for (let i = 0; i < n; i++) { let v = Math.max(0, Math.min(1, (f[i] - .3) / .42)); v = v * v * (3 - 2 * v); out.data[i * 4 + 3] = v * 255; if (v > .6) { const y = i / rw | 0, x = i % rw; if (y < top) top = y; if (y > bot) bot = y; if (x < lft) lft = x; if (x > rgt) rgt = x; } }
-  if (bot <= top) throw new Error('The car could not be cut out');
+  for (let i = 0; i < n; i++) { let v = Math.max(0, Math.min(1, (f[i] - .3) / .42)); out.data[i * 4 + 3] = v * v * (3 - 2 * v) * 255; }
   bx.putImageData(out, 0, 0);
   const car = canvas(Math.round(cw), Math.round(ch)), c = car.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(big, 0, 0, car.width, car.height); c.globalCompositeOperation = 'source-in'; c.drawImage(im, x0, y0, cw, ch, 0, 0, car.width, car.height);
-  const o = canvas(W, H), k = o.getContext('2d'), up = cw / rw, wide = (rgt - lft) * up, tall = (bot - top) * up;
+  return car;
+}
+// A cutout made elsewhere: send only the part with the car, sized for the web, so it uploads fast.
+async function proCut(im, x0, y0, cw, ch, pro) {
+  const r = Math.min(1, 2560 / Math.max(cw, ch)), c = canvas(Math.round(cw * r), Math.round(ch * r)), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, x0, y0, cw, ch, 0, 0, c.width, c.height);
+  const p = await picture(await pro(await toBlob(c, .92))); x.clearRect(0, 0, c.width, c.height); x.drawImage(p, 0, 0, c.width, c.height); return c;
+}
+// Cut the car out of an exterior photo and stand it in the studio. Same floor and centre every time, so the spin stays steady.
+export async function studio(blob, goal, pro) {
+  const im = await picture(blob), W = im.naturalWidth, H = im.naturalHeight, box = await findCar(im, W, H);
+  if (!box) throw new Error('No car found in this photo');
+  const pw = (box.x1 - box.x0) * .07, phh = (box.y1 - box.y0) * .09, x0 = Math.max(0, box.x0 - pw) * W, y0 = Math.max(0, box.y0 - phh) * H, cw = Math.min(1, box.x1 + pw) * W - x0, ch = Math.min(1, box.y1 + phh) * H - y0;
+  const car = pro ? await proCut(im, x0, y0, cw, ch, pro) : await phoneCut(im, x0, y0, cw, ch);
+  const sm = shrink(car, car.width, car.height, 500), sw = sm.width, sh = sm.height, al = sm.getContext('2d').getImageData(0, 0, sw, sh).data;
+  let top = sh, bot = 0, lft = sw, rgt = 0;
+  for (let i = 0; i < sw * sh; i++) if (al[i * 4 + 3] > 150) { const y = i / sw | 0, x = i % sw; if (y < top) top = y; if (y > bot) bot = y; if (x < lft) lft = x; if (x > rgt) rgt = x; }
+  if (bot <= top) throw new Error('The car could not be cut out');
+  const up = cw / sw, b = [(box.x0 * W - x0) / up, (box.x1 * W - x0) / up, (box.y0 * H - y0) / up, (box.y1 * H - y0) / up];
+  if (pro && [lft - b[0], rgt - b[1], top - b[2], bot - b[3]].some(d => Math.abs(d) > sw * .06)) [lft, rgt, top, bot] = b; // a test watermark can reach past the car
+  const o = canvas(W, H), k = o.getContext('2d'), wide = (rgt - lft) * up, tall = (bot - top) * up;
   const z = goal ? Math.max(.88, Math.min(1.14, Math.min(goal.h * H / tall, .92 * W / wide))) : 1, cx = W / 2, base = (goal ? goal.y1 : box.y1) * H, line = Math.max(H * .3, base - tall * z * .42);
   let gr = k.createLinearGradient(0, 0, 0, line); gr.addColorStop(0, '#C3CDD3'); gr.addColorStop(1, '#EEF2F4'); k.fillStyle = gr; k.fillRect(0, 0, W, line + 1);
   gr = k.createLinearGradient(0, line, 0, H); gr.addColorStop(0, '#C9D1D6'); gr.addColorStop(.35, '#DCE2E5'); gr.addColorStop(1, '#B9C3C9'); k.fillStyle = gr; k.fillRect(0, line, W, H - line);
   const ell = (rx, ry, y, al) => { k.save(); k.translate(cx, y); k.scale(rx, ry); const q = k.createRadialGradient(0, 0, 0, 0, 0, 1); q.addColorStop(0, `rgba(14,20,25,${al})`); q.addColorStop(.6, `rgba(14,20,25,${al * .7})`); q.addColorStop(1, 'rgba(14,20,25,0)'); k.fillStyle = q; k.beginPath(); k.arc(0, 0, 1, 0, 7); k.fill(); k.restore(); };
   ell(wide * z * .58, tall * z * .2, base - tall * z * .07, .42); ell(wide * z * .49, tall * z * .08, base - tall * z * .035, .5);
-  k.imageSmoothingQuality = 'high'; k.drawImage(car, cx - (lft + rgt) / 2 * up * z, base - bot * up * z, car.width * z, car.height * z);
+  k.imageSmoothingQuality = 'high'; k.drawImage(car, cx - (lft + rgt) / 2 * up * z, base - bot * up * z, cw * z, ch * z);
   return { cut: await toBlob(o, .9), cutThumb: await toBlob(shrink(o, W, H, 480), .8) };
 }

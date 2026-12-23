@@ -3,12 +3,13 @@ import { camera, askMotion, CLOSE } from './camera.js';
 import { N, NAMES, STEP, target, wrap } from './geometry.js';
 import { studio, picture, shrink, toBlob } from './vision.js';
 import { pano } from './pano.js';
+import * as pr from './photoroom.js';
 import { zip, canShare, download } from './share.js';
 
 const app = document.getElementById('app'), $ = s => app.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const TYPES = [['car', 'Car'], ['suv', 'SUV'], ['truck', 'Truck'], ['van', 'Van']];
-const S = { view: 'home', cars: [], car: null, photos: [], big: 'spin', bg: true, spin: 0, zoom: false, q: '', cutting: null };
+const S = { view: 'home', cars: [], car: null, photos: [], big: 'spin', bg: 'cut', spin: 0, zoom: false, q: '', cutting: null };
 const urls = new Map();       // one link per picture, released when the picture changes
 const url = (p, k) => { const b = p?.[k]; if (!b) return ''; const id = p.id + k, o = urls.get(id); if (o?.b === b) return o.u; if (o) URL.revokeObjectURL(o.u); const u = URL.createObjectURL(b); urls.set(id, { b, u }); return u; };
 const free = () => { urls.forEach(o => URL.revokeObjectURL(o.u)); urls.clear(); };
@@ -22,22 +23,35 @@ function toast(text, btn, fn) {
 }
 const slotName = k => k === 'spin' ? 'Exterior 360' : k === 'pano' ? 'Interior 360' : k[0] === 'e' ? `${+k.slice(1) + 1}. ${NAMES[+k.slice(1)]}` : CLOSE.find(c => 'c-' + c[0] === k)?.[1] || k;
 const get = k => S.photos.find(p => p.slot === k), ext = () => S.photos.filter(p => p.slot[0] === 'e').sort((a, b) => a.slot.slice(1) - b.slot.slice(1)), order = () => [...ext(), ...CLOSE.map(c => get('c-' + c[0])).filter(Boolean)];
-const show = (p, small) => S.bg && p?.cut ? url(p, small ? 'cutThumb' : 'cut') : url(p, small || !p?.hd ? 'thumb' : 'hd');
+const best = p => !S.bg || !p ? '' : S.bg === 'pro' && p.pro ? 'pro' : p.cut ? 'cut' : ''; // which background this photo shows
+const show = (p, small) => { const k = best(p); return k ? url(p, small ? k + 'Thumb' : k) : url(p, small || !p?.hd ? 'thumb' : 'hd'); };
 const store = async p => { const { state, ...o } = p; await db.putPhoto(o); };
 const count = c => { const n = c.shots || 0; return n ? `${n} of ${N + CLOSE.length} photos` : 'Needs photos'; };
 
 async function home() {
   viewer?.stop(); viewer = null; S.view = 'home'; S.car = null; S.photos = []; free();
   try { S.cars = (await db.cars()).sort((a, b) => b.at - a.at); } catch { app.innerHTML = '<div class="page"><h1>Storage is off</h1><p>OIM3D saves photos on your phone. Leave private browsing, then reload.</p></div>'; return; }
-  if (!S.cars.length) { app.innerHTML = `<div class="page"><div class="bar"><h2>OIM3D</h2></div><div class="first"><h1>Photograph your first car</h1><p>Add a car, then walk around it. The camera tells you where to stand, and the photos turn into a 360 spin.</p><button class="main" data-a="new">Add a car</button></div></div>`; return; }
+  if (!S.cars.length) { app.innerHTML = `<div class="page"><div class="bar"><h2>OIM3D</h2><span></span><button data-a="settings">Settings</button></div><div class="first"><h1>Photograph your first car</h1><p>Add a car, then walk around it. The camera tells you where to stand, and the photos turn into a 360 spin.</p><button class="main" data-a="new">Add a car</button></div></div>`; return; }
   const hit = S.cars.filter(c => `${c.name} ${c.stock} ${c.vin}`.toLowerCase().includes(S.q.toLowerCase()));
   const row = c => `<button class="car" data-a="open" data-id="${esc(c.id)}">${c.cover ? `<img alt="" src="${url({ id: c.id, cover: c.cover }, 'cover')}">` : '<div class="none"><svg width="54" height="26" viewBox="0 0 54 26" aria-hidden="true"><path d="M3 18V13L11 11L18 4H34L43 11L50 13V18H46A6 6 0 0 0 34 18H20A6 6 0 0 0 8 18Z" fill="currentColor"/><circle cx="14" cy="19" r="4" fill="currentColor"/><circle cx="40" cy="19" r="4" fill="currentColor"/></svg></div>'}<span><b>${esc(c.name)}</b>${c.stock ? `<small>Stock ${esc(c.stock)}</small>` : ''}<small class="st ${c.shots >= N ? 'ok' : ''}">${count(c)}</small></span></button>`;
-  if (!app.querySelector('#q')) app.innerHTML = `<div class="page"><div class="bar"><h1>Cars</h1><span></span><button class="main" data-a="new">Add a car</button></div><input id="q" type="search" aria-label="Search cars" placeholder="Search name, stock or VIN" value="${esc(S.q)}"><div class="cars"></div></div>`;
+  if (!app.querySelector('#q')) app.innerHTML = `<div class="page"><div class="bar"><h1>Cars</h1><span></span><button data-a="settings">Settings</button><button class="main" data-a="new">Add a car</button></div><input id="q" type="search" aria-label="Search cars" placeholder="Search name, stock or VIN" value="${esc(S.q)}"><div class="cars"></div></div>`;
   $('.cars').innerHTML = hit.map(row).join('') || '<p class="soft">No car matches that search.</p>';
 }
 function form() {
   S.view = 'form';
   app.innerHTML = `<div class="page"><div class="bar"><button class="sq" data-a="home" aria-label="Back">${back}</button><h1>Add a car</h1></div><form><label for="vin">VIN</label><div class="vin"><input id="vin" name="vin" maxlength="17" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="17 characters"><button type="button" data-a="vin">Look up</button></div><label>Year, make and model<input id="name" name="name" required autocomplete="off" placeholder="2020 Honda Accord"></label><label>Stock number<input id="stock" name="stock" autocomplete="off"></label><fieldset><legend>Body style. This sets how far back you stand.</legend><div class="types">${TYPES.map((t, i) => `<label><input type="radio" name="type" value="${t[0]}" ${i ? '' : 'checked'}><span>${t[1]}</span></label>`).join('')}</div></fieldset><button class="main">Save and start photos</button></form></div>`;
+}
+function settings() {
+  S.view = 'settings'; const l = pr.link();
+  app.innerHTML = `<div class="page"><div class="bar"><button class="sq" data-a="home" aria-label="Back">${back}</button><h1>Settings</h1></div>${l ? `<section class="sect"><h2>Photoroom is connected</h2><p class="soft">${l.sandbox ? 'Testing mode. Cutouts have a watermark.' : 'Live mode. Each cutout uses one of your Photoroom images.'}</p><div style="display:flex;gap:10px"><button data-a="recheck">Check again</button><button class="bad" data-a="unlink">Disconnect</button></div></section>` : `<form id="link"><h2>Connect Photoroom</h2><p class="soft">These come from your OIM3D project in Supabase. Your Photoroom key never goes here.</p><label>Supabase project link or ID<input id="sburl" name="url" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://yourproject.supabase.co"></label><label>Access code (your OIM_CODE)<input id="sbcode" name="code" type="password" required autocomplete="off"></label><button class="main">Connect</button></form>`}</div>`;
+}
+async function linkUp(url, code, b) { b.disabled = true; try { const l = await pr.connect(url, code); settings(); toast(l.sandbox ? 'Connected in testing mode' : 'Connected'); } catch (e) { toast(e.message); } finally { b.disabled = false; } }
+// Photoroom runs only when asked, since every photo uses an image from the plan.
+async function proAll() {
+  if (S.pro) return; const c = S.car, todo = ext().filter(p => p.hd && !p.pro), total = todo.length; let n = 0, bad = 0, stop = null; const here = () => S.view === 'car' && S.car === c;
+  const step = () => { S.pro = `${n} of ${total}`; if (here()) paint(); }; step();
+  const work = async () => { while (todo.length && !stop && here()) { const p = todo.shift(), hd = p.hd; try { const o = await studio(hd, target(c.type, +p.slot.slice(1) * STEP, p.w / p.h, c.fit || 1), pr.cutout); if (p.hd === hd && here() && S.photos.includes(p)) { p.pro = o.cut; p.proThumb = o.cutThumb; await store(p); } } catch (e) { console.warn(p.slot, e); bad++; if (e.stop) stop = e.message; } n++; step(); } };
+  await Promise.all([work(), work()]); S.pro = null; if (here()) { await saveCar(); paint(); lookBox(); } toast(stop || (bad ? `${bad} photo${bad > 1 ? 's' : ''} couldn't be cut out. Tap again to retry` : here() ? 'Photoroom cutouts are ready' : 'Photoroom stopped when you left the car'));
 }
 async function lookup(b) {
   const vin = $('#vin').value.trim().toUpperCase(); if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) return toast('A VIN has 17 letters and numbers, with no I, O or Q');
@@ -50,9 +64,9 @@ async function lookup(b) {
 }
 async function openCar(id, big) {
   if (S.car?.id !== id) free();
-  S.car = S.cars.find(c => c.id === id); S.photos = await db.photosOf(id); S.big = big || 'spin'; S.zoom = false; S.view = 'car'; carPage(); cutAll();
+  S.car = S.cars.find(c => c.id === id); S.photos = await db.photosOf(id); S.big = big || 'spin'; S.zoom = false; S.view = 'car'; S.bg = S.bg && (S.photos.some(p => p.pro) ? 'pro' : 'cut'); carPage(); cutAll();
 }
-async function saveCar() { const c = S.car; if (!c) return; c.shots = order().length; const m = get(c.main) || get('e2') || ext()[0] || order()[0]; c.cover = m ? (S.bg && m.cutThumb || m.thumb) : null; await db.putCar({ ...c, cover: c.cover && { type: c.cover.type, bytes: await c.cover.arrayBuffer() } }); }
+async function saveCar() { const c = S.car; if (!c) return; c.shots = order().length; const m = get(c.main) || get('e2') || ext()[0] || order()[0]; c.cover = m ? (m[best(m) + 'Thumb'] || m.thumb) : null; await db.putCar({ ...c, cover: c.cover && { type: c.cover.type, bytes: await c.cover.arrayBuffer() } }); }
 
 function lookBox() {
   viewer?.stop(); viewer = null; const l = $('.look'), k = S.big, p = get(k), e = ext(); l.className = 'look' + (S.zoom ? ' zoom' : ''); let cap = slotName(k);
@@ -71,8 +85,9 @@ function lookBox() {
 const spinTo = a => { S.spin = wrap(a); const i = $('.look img'); if (!i) return; const p = ext().reduce((b, q) => !b || Math.abs(wrap(+q.slot.slice(1) * STEP - S.spin)) < Math.abs(wrap(+b.slot.slice(1) * STEP - S.spin)) ? q : b, null), u = show(p, true), full = show(p); if (i.dataset.k !== p.slot + S.bg) { i.dataset.k = p.slot + S.bg; i.src = u; clearTimeout(i.t); i.t = setTimeout(() => { if (i.isConnected) i.src = full; }, 180); } };
 const cell = k => { const p = get(k), busy = S.cutting === k, t = !p ? '' : k === (S.car.main || 'e2') ? '<span class="tag star">Main</span>' : p.hd ? '<span class="tag">HD ✓</span>' : ''; return `<button class="cell" data-a="big" data-k="${k}" aria-label="${esc(slotName(k))}${p ? '' : ', not taken'}">${p ? `<img alt="" src="${show(p, true)}">` + (busy ? '<span class="tag busy">Editing</span>' : t) : `<span class="soft">${k[0] === 'e' ? +k.slice(1) + 1 : esc(slotName(k))}</span>`}</button>`; };
 function grids() {
-  const e = ext().length, c = CLOSE.filter(q => get('c-' + q[0])).length, f = get('pano');
-  $('.grids').innerHTML = `<div class="seg" role="group" aria-label="Background"><button data-a="bg" data-v="1" aria-pressed="${S.bg}">Studio</button><button data-a="bg" data-v="" aria-pressed="${!S.bg}">Original</button></div>
+  const e = ext().length, c = CLOSE.filter(q => get('c-' + q[0])).length, f = get('pano'), l = pr.link(), pn = ext().filter(p => p.pro).length;
+  $('.grids').innerHTML = `<div class="seg" role="group" aria-label="Background">${(l || pn ? [['cut', 'Phone cut'], ['pro', 'Photoroom'], ['', 'Original']] : [['cut', 'Studio'], ['', 'Original']]).map(b => `<button data-a="bg" data-v="${b[0]}" aria-pressed="${S.bg === b[0]}">${b[1]}</button>`).join('')}</div>
+  ${S.bg === 'pro' && e ? (S.pro ? `<p class="soft" role="status">Photoroom is working: ${S.pro}</p>` : l ? (pn < e ? `<button class="main" data-a="pro">Cut out ${e - pn} photo${e - pn > 1 ? 's' : ''} with Photoroom</button>` : '') + (l.sandbox ? '<p class="soft" style="font-size:14px">Testing mode: Photoroom adds a watermark and allows about 100 photos a day.</p>' : '') : '') : ''}
   <section class="sect"><div><h2>Exterior 360 <span class="soft">${e}/${N}</span></h2><button class="go" data-a="big" data-k="spin">Spin it</button></div><div class="grid">${[...Array(N).keys()].map(i => cell('e' + i)).join('')}</div></section>
   <section class="sect"><div><h2>Close-ups <span class="soft">${c}/${CLOSE.length}</span></h2>${c < CLOSE.length ? `<button class="go" data-a="closeups">${c ? 'Continue' : 'Start'}</button>` : ''}</div><div class="grid">${CLOSE.map(q => cell('c-' + q[0])).join('')}</div></section>
   <section class="sect"><div><h2>Interior 360</h2><button class="go" data-a="big" data-k="pano">${f ? 'Look around' : 'Add'}</button></div></section>
@@ -99,7 +114,7 @@ const paint = () => { const y = scrollY; grids(); app.querySelectorAll('.cell').
 async function shoot(mode, only) {
   const motion = askMotion(); viewer?.stop(); viewer = null; S.view = 'cam'; document.documentElement.requestFullscreen?.().then(() => screen.orientation.lock?.('landscape')).catch(() => {}); const noMotion = await motion !== 'granted';
   navigator.storage?.persist?.().catch(() => {}); const c = S.car;
-  await camera({ root: app, car: c, photos: S.photos, mode, only, toast, noMotion, save: async p => { delete p.cut; delete p.cutThumb; delete p.noCut; await store(p); await saveCar(); },
+  await camera({ root: app, car: c, photos: S.photos, mode, only, toast, noMotion, save: async p => { delete p.cut; delete p.cutThumb; delete p.pro; delete p.proThumb; delete p.noCut; await store(p); await saveCar(); },
     thumbs: () => S.photos.filter(p => p.slot !== 'pano').sort((a, b) => b.at - a.at).map(p => `<button class="cell" data-open="${p.slot}" aria-label="${esc(slotName(p.slot))}"><img alt="" src="${url(p, 'thumb')}"><span class="tag ${p.hd && (!p.state || p.state === 'ok') ? '' : p.state === 'busy' ? 'busy' : 'wait'}">${p.hd && (!p.state || p.state === 'ok') ? 'HD ✓' : p.state === 'busy' ? 'Saving HD' : 'Preview'}</span></button>`).join(''),
     done: to => { screen.orientation?.unlock?.(); S.view = 'car'; S.big = to || (mode === 'ext' ? 'spin' : S.big); S.zoom = false; carPage(); cutAll(); } });
 }
@@ -113,13 +128,13 @@ async function addPano() {
 }
 async function send(b) {
   b.disabled = true; const base = S.car.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'car', list = [], m = S.car.main || 'e2', all = order().sort((a, z) => (z.slot === m) - (a.slot === m)); let n = 0;
-  for (const p of all) { const blob = S.bg && p.cut || p.hd; if (blob) list.push({ name: `${base}-${String(++n).padStart(2, '0')}-${p.slot[0] === 'e' ? 'exterior' : p.slot.slice(2)}.jpg`, blob }); } const f = get('pano'); if (f) list.push({ name: `${base}-interior-360.jpg`, blob: f.hd });
+  for (const p of all) { const blob = p[best(p)] || p.hd; if (blob) list.push({ name: `${base}-${String(++n).padStart(2, '0')}-${p.slot[0] === 'e' ? 'exterior' : p.slot.slice(2)}.jpg`, blob }); } const f = get('pano'); if (f) list.push({ name: `${base}-interior-360.jpg`, blob: f.hd });
   try { const files = list.map(o => new File([o.blob], o.name, { type: 'image/jpeg' })); if (matchMedia('(pointer:coarse)').matches && canShare(files)) await navigator.share({ files }); else { download(await zip(list), base + '-photos.zip'); toast(`${list.length} photos saved in one zip file`); } }
   catch (e) { if (e.name !== 'AbortError') { download(await zip(list), base + '-photos.zip'); toast(`${list.length} photos saved in one zip file`); } } finally { b.disabled = false; }
 }
 const acts = {
-  home, new: form, vin: lookup, addpano: addPano, send, open: b => openCar(b.dataset.id), big: b => { S.big = b.dataset.k; S.zoom = false; lookBox(); if (innerWidth < 820) scrollTo({ top: 0 }); },
-  shoot: () => shoot('ext'), closeups: () => shoot('close'), one: () => shoot(S.big[0] === 'e' ? 'ext' : 'close', S.big), bg: b => { S.bg = !!b.dataset.v; paint(); lookBox(); }, zoom: () => { S.zoom = !S.zoom; lookBox(); if (S.zoom) { const l = $('.look'); l.scrollTo(l.clientWidth * .8, l.clientHeight * .7); } },
+  home, settings, pro: proAll, unlink: () => { pr.unlink(); settings(); }, recheck: b => { const l = pr.link(); linkUp(l.url, l.code, b); }, new: form, vin: lookup, addpano: addPano, send, open: b => openCar(b.dataset.id), big: b => { S.big = b.dataset.k; S.zoom = false; lookBox(); if (innerWidth < 820) scrollTo({ top: 0 }); },
+  shoot: () => shoot('ext'), closeups: () => shoot('close'), one: () => shoot(S.big[0] === 'e' ? 'ext' : 'close', S.big), bg: b => { S.bg = b.dataset.v; paint(); lookBox(); }, zoom: () => { S.zoom = !S.zoom; lookBox(); if (S.zoom) { const l = $('.look'); l.scrollTo(l.clientWidth * .8, l.clientHeight * .7); } },
   main: async () => { S.car.main = S.big; await saveCar(); paint(); toast('This is now the main photo'); },
   setview: async () => { const p = get('pano'); if (!viewer || !p) return; p.view = viewer.get(); await store(p); toast('Opening view saved'); },
   del: async () => { const p = get(S.big), k = S.big; if (!p) return; S.photos = S.photos.filter(q => q !== p); await db.delPhoto(p.id); await saveCar(); grids(); lookBox(); const c = S.car; toast(`${slotName(k)} deleted`, 'Undo', async () => { await store(p); if (S.car === c) { S.photos.push(p); await saveCar(); grids(); lookBox(); } }); },
@@ -127,7 +142,7 @@ const acts = {
 };
 app.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) acts[b.dataset.a]?.(b); });
 app.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; home(); } });
-app.addEventListener('submit', async e => { e.preventDefault(); const f = new FormData(e.target), c = { id: crypto.randomUUID?.() || String(Date.now()), at: Date.now(), name: f.get('name').trim(), vin: f.get('vin').trim().toUpperCase(), stock: f.get('stock').trim(), type: f.get('type'), shots: 0 }; S.cars.unshift(c); S.car = c; S.photos = []; S.big = 'spin'; free(); const go = shoot('ext'); await db.putCar(c); await go; });
+app.addEventListener('submit', async e => { e.preventDefault(); const f = new FormData(e.target); if (e.target.id === 'link') { const u = pr.address(f.get('url')); return u ? linkUp(u, f.get('code').trim(), e.target.querySelector('.main')) : toast('That doesn\'t look like a Supabase project link'); } const c = { id: crypto.randomUUID?.() || String(Date.now()), at: Date.now(), name: f.get('name').trim(), vin: f.get('vin').trim().toUpperCase(), stock: f.get('stock').trim(), type: f.get('type'), shots: 0 }; S.cars.unshift(c); S.car = c; S.photos = []; S.big = 'spin'; free(); const go = shoot('ext'); await db.putCar(c); await go; });
 addEventListener('unhandledrejection', e => console.error(e.reason));
 home();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
