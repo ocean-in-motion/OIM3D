@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { camera, askMotion, CLOSE } from './camera.js';
-import { N, NAMES, STEP, wrap } from './geometry.js';
+import { N, NAMES, STEP, wrap, plateFor } from './geometry.js';
 import { cutout, place, picture, shrink, toBlob } from './vision.js';
 import * as rm from './room.js';
 import * as st from './sites.js';
@@ -143,7 +143,7 @@ function carPage() {
 }
 // Stand one photo in the current showroom. Fast, and it never uses up a cutout.
 async function dress(p, kind, r) {
-  r ||= await rm.room(); const src = p[kind + 'Src'], o = await place({ hd: p.hd, cut: { src, ...p[kind + 'At'] }, shape: kind === 'pro' && p.proAt.wm && p.cutSrc ? { src: p.cutSrc, ...p.cutAt } : null, pro: kind === 'pro', type: S.car.type, angle: turned(p), fit: S.car.fit || 1, room: r });
+  r ||= await rm.room(plateFor(S.car.type)); const src = p[kind + 'Src'], o = await place({ hd: p.hd, cut: { src, ...p[kind + 'At'] }, shape: kind === 'pro' && p.proAt.wm && p.cutSrc ? { src: p.cutSrc, ...p.cutAt } : null, pro: kind === 'pro', type: S.car.type, angle: turned(p), fit: S.car.fit || 1, room: r });
   p[kind] = o.full; p[kind + 'Thumb'] = o.thumb; p[kind + 'Look'] = r.key;
 }
 // Backgrounds are made after the camera closes, one at a time, so the phone never runs out of memory mid-shoot.
@@ -151,10 +151,10 @@ let cutRun = false;
 async function cutAll() {
   if (cutRun) return; cutRun = true; let r;
   try {
-    r = await rm.room();
+    r = await rm.room(plateFor(S.car.type));
     for (const p of ext()) if (p.pro && !p.proSrc) { delete p.pro; delete p.proThumb; } // from before the showroom, so it has no floor to stand on
     while (S.view === 'car') {
-      const c = S.car, all = ext(), order = S.bg === 'pro' ? ['pro', 'cut'] : ['cut', 'pro'], job = order.flatMap(k => all.filter(q => q.hd && !q['no' + k] && (k === 'cut' ? !q.cutSrc || q.cutLook !== r.key : q.proSrc && q.proLook !== r.key)).map(q => [q, k]))[0]; if (!job) break; const [p, kind] = job; S.cutting = p.slot; paint();
+      const c = S.car, all = ext(); r = await rm.room(plateFor(c.type)); const order = S.bg === 'pro' ? ['pro', 'cut'] : ['cut', 'pro'], job = order.flatMap(k => all.filter(q => q.hd && !q['no' + k] && (k === 'cut' ? !q.cutSrc || q.cutLook !== r.key : q.proSrc && q.proLook !== r.key)).map(q => [q, k]))[0]; if (!job) break; const [p, kind] = job; S.cutting = p.slot; paint();
       try { if (kind === 'cut' && !p.cutSrc) { const o = await cutout(p.hd); p.cutSrc = o.src; p.cutAt = { at: o.at, box: o.box }; } await dress(p, kind, r); if (S.photos.includes(p)) await store(p); } catch (e) { console.warn(p.slot, e); p['no' + kind] = String(e.message || e); }
       S.cutting = null; if (S.view === 'car' && S.car === c) { paint(); refresh(); }
     }

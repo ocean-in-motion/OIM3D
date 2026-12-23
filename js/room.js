@@ -1,17 +1,17 @@
 // The showroom behind every exterior photo, with the dealer's logo on the wall.
 import { picture, toBlob } from './vision.js';
 import { getPref, setPref } from './db.js';
-export const ROOMS = [['bright', 'Bright'], ['dark', 'Dark']], SIZES = [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']];
+export const ROOMS = [['dark', 'Dark'], ['bright', 'Bright'], ['city', 'Skyline']], SIZES = [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']];
 let cur, who = null;
 export const use = id => { if (who !== (id || null)) { who = id || null; cur = null; } }; // each dealer has their own room and logo
 const pref = () => who ? 'room:' + who : 'room';
-export const settings = async () => ({ room: 'bright', size: 'm', logo: null, stamp: 0, ...await getPref('room').catch(() => null), ...(who ? await getPref(pref()).catch(() => null) : null) });
+export const settings = async () => ({ room: 'dark', size: 'm', logo: null, stamp: 0, ...await getPref('room').catch(() => null), ...(who ? await getPref(pref()).catch(() => null) : null) });
 export const save = async o => { cur = null; await setPref(pref(), { ...await settings(), ...o }); };
 const load = async u => { const r = await fetch(u); if (!r.ok) throw new Error('The showroom picture didn\'t load. Check your signal'); return picture(await r.blob()); };
-export async function room() { // the empty showroom with the logo already on the wall
-  const s = await settings(), key = [who, s.room, s.size, s.stamp].join(); if (cur?.key === key) return cur;
-  const im = await load(`rooms/${s.room}.jpg`), c = Object.assign(document.createElement('canvas'), { width: 2048, height: 1152 }), k = c.getContext('2d'), dark = s.room === 'dark'; k.imageSmoothingQuality = 'high'; k.drawImage(im, 0, 0, 2048, 1152);
-  if (s.logo) try { const l = await picture(s.logo), z = { s: .72, m: 1, l: 1.3 }[s.size], r = Math.min(500 * z / l.naturalWidth, 128 * z / l.naturalHeight), w = l.naturalWidth * r, h = l.naturalHeight * r; k.shadowColor = dark ? 'rgba(0,0,0,.6)' : 'rgba(20,24,28,.32)'; k.shadowBlur = 9; k.shadowOffsetY = 5; k.drawImage(l, 1024 - w / 2, 252 - h / 2, w, h); k.shadowColor = 'transparent'; } catch (e) { console.warn(e); }
+export async function room(plate = 'std') { // the empty showroom with the logo already on the wall
+  const s = await settings(), key = ['v2', plate, who, s.room, s.size, s.stamp].join(); if (cur?.key === key) return cur;
+  const im = await load(`rooms/2-${s.room}-${plate}.jpg`), c = Object.assign(document.createElement('canvas'), { width: 2048, height: 1152 }), k = c.getContext('2d'), dark = s.room !== 'bright'; k.imageSmoothingQuality = 'high'; k.drawImage(im, 0, 0, 2048, 1152);
+  if (s.logo) try { const l = await picture(s.logo), z = { s: .75, m: 1, l: 1.24 }[s.size], r = Math.min(440 * z / l.naturalWidth, 124 * z / l.naturalHeight), w = l.naturalWidth * r, h = l.naturalHeight * r; k.shadowColor = dark ? 'rgba(0,0,0,.6)' : 'rgba(20,24,28,.32)'; k.shadowBlur = 9; k.shadowOffsetY = 5; k.drawImage(l, 1024 - w / 2, 262 - h / 2, w, h); k.shadowColor = 'transparent'; } catch (e) { console.warn(e); }
   return cur = { key, pic: c, dark };
 }
 // Trim empty space, and clear a plain background (a white box around a JPG logo) so only the logo shows.

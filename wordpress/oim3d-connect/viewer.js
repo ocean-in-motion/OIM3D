@@ -46,6 +46,9 @@
     if (el.requestFullscreen) { var f = document.createElement('button'); f.type = 'button'; f.textContent = 'Full screen'; f.onclick = function () { document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen().catch(function () {}); }; el.addEventListener('fullscreenchange', function () { f.textContent = document.fullscreenElement ? 'Close full screen' : 'Full screen'; }); row.append(f); }
     show(tabs[0]);
   }
-  function all() { var els = document.querySelectorAll('[data-oim3d]'); if (!window.IntersectionObserver) return els.forEach(start); var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); start(e.target); } }); }, { rootMargin: '400px' }); els.forEach(function (e) { io.observe(e); }); }
+  function lift(el) { // some themes print this under the reviews. Bring it up to just below the photos and price
+    if (!el.hasAttribute('data-auto')) return; var t = document.querySelector('.woocommerce-tabs, .wp-block-woocommerce-product-details, #reviews, .related.products'); if (!t) return; while (t.parentElement && !t.parentElement.contains(el)) t = t.parentElement; if (t.contains(el)) return; if (t.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) t.before(el);
+  }
+  function all() { var els = document.querySelectorAll('[data-oim3d]'); els.forEach(lift); if (!window.IntersectionObserver) return els.forEach(start); var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); start(e.target); } }); }, { rootMargin: '400px' }); els.forEach(function (e) { io.observe(e); }); }
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', all) : all();
 })();

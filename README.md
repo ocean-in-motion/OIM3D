@@ -7,7 +7,7 @@ Runs in Safari and Chrome on a phone. No build step: the files here are the app.
 ## What works
 - Exterior 360: roof and tire lines, a full-height center line, a level, an example picture for each angle. Walk either way; the ring picks the nearest spot not taken yet
 - Close-ups, a blur check, retakes, interior 360 with a chosen opening view
-- Showroom backgrounds (bright or dark) with each dealer's logo on the wall. The shadow and reflection follow the camera angle
+- Showroom backgrounds (dark, bright or skyline) on a turntable that turns with the car, with each dealer's logo on the wall. The shadow and reflection follow the camera angle
 - Cutouts on the phone, or by Photoroom through a private Supabase function (`supabase/functions/cutout`)
 - Dealer sites: pulls the cars from WordPress/WooCommerce, sends photos to a listed car, or adds a new car as a draft
 - Every photo is saved on the phone first, then sent, shared or zipped

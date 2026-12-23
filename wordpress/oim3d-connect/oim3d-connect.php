@@ -2,7 +2,7 @@
 /**
  * Plugin Name: OIM3D Connect
  * Description: Connects this dealer site to the OIM3D photo app. Cars show up in the app, photos and 360 spins go straight onto each car's page.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Ocean In Motion
  * Requires at least: 6.0
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 final class OIM3D_Connect {
-	const V   = '1.0.0';
+	const V   = '1.0.1';
 	const APP = 'https://ocean-in-motion.github.io/OIM3D/';
 	const OPT = 'oim3d_keys'; // id => [ hash, name, user, made, used ]
 
@@ -201,9 +201,9 @@ final class OIM3D_Connect {
 
 	/* ---------- What shoppers see ---------- */
 	private static $done = [];
-	public static function on_product() { global $product; if ( $product instanceof WC_Product ) { echo self::view( $product ); } } // phpcs:ignore WordPress.Security.EscapeOutput
+	public static function on_product() { global $product; if ( $product instanceof WC_Product ) { echo self::view( $product, true ); } } // phpcs:ignore WordPress.Security.EscapeOutput
 	public static function shortcode( $a ) { $a = shortcode_atts( [ 'id' => get_the_ID() ], $a ); $p = function_exists( 'wc_get_product' ) ? wc_get_product( (int) $a['id'] ) : null; return $p && ( $p->is_visible() || current_user_can( 'edit_post', $p->get_id() ) ) ? self::view( $p ) : ''; }
-	private static function view( $p ) {
+	private static function view( $p, $auto = false ) {
 		$pid = $p->get_id();
 		if ( isset( self::$done[ $pid ] ) ) { return ''; }
 		$fr = [];
@@ -215,7 +215,7 @@ final class OIM3D_Connect {
 		wp_enqueue_script( 'oim3d', plugins_url( 'viewer.js', __FILE__ ), [], self::V, true );
 		wp_enqueue_style( 'oim3d', plugins_url( 'viewer.css', __FILE__ ), [], self::V );
 		$data = [ 'name' => $p->get_name(), 'spin' => count( $fr ) >= 4 ? $fr : [], 'pano' => $pu ? [ 'u' => $pu, 'yaw' => $pano['yaw'], 'pitch' => $pano['pitch'], 'fov' => $pano['fov'] ] : null ];
-		return '<section class="oim3d" aria-label="360 view" data-oim3d="' . esc_attr( wp_json_encode( $data ) ) . '"></section>';
+		return '<section class="oim3d alignwide"' . ( $auto ? ' data-auto' : '' ) . ' aria-label="360 view" data-oim3d="' . esc_attr( wp_json_encode( $data ) ) . '"></section>';
 	}
 }
 OIM3D_Connect::boot();

@@ -46,12 +46,16 @@ export function nearest(angle, missing, now) {
   return missing.includes(now) && d(now) - d(best) < 5 ? now : best;
 }
 // The showroom picture was rendered with this camera, so a car placed with it stands on the floor.
-export const ROOM = { F: .655, horizon: .42, cam: 1.35, aspect: 16 / 9 };
+export const ROOM = { F: .56, horizon: .40, cam: 1.35, aspect: 16 / 9 };
+export const PLATE = { std: { D: 5.3, R: 2.75 }, long: { D: 6.3, R: 3.25 } }, plateFor = type => type === 'truck' ? 'long' : 'std'; // trucks get a bigger turntable
 export function stand(type, angle, k = 1) {
   const [L, W, H0] = SIZES[type] || SIZES.car, H = H0 * k, D = L * F / 0.84 + W / 2, c = Math.cos(angle * RAD), s = Math.sin(angle * RAD);
   const at = (x, y, z = 0) => { const d = D - (x * c + y * s); return [.5 + ROOM.F * (-x * s + y * c) / d, ROOM.horizon + ROOM.F * (ROOM.cam - z) / d * ROOM.aspect]; }, pts = [];
   for (const [x, y] of [[.5, .3], [.44, .47], [-.44, .47], [-.5, .3], [-.5, -.3], [-.44, -.47], [.44, -.47], [.5, -.3]]) pts.push(at(x * L, y * W, .32), at(x * L, y * W, H * .5));
   for (const x of [.36, -.36]) for (const y of [.47, -.47]) pts.push(at(x * L, y * W)); for (const x of [.08, -.36]) for (const y of [.36, -.36]) pts.push(at(x * L, y * W, H));
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), oval = (l, w, x = 0, y = 0) => Array.from({ length: 28 }, (_, i) => { const t = i / 28 * 2 * Math.PI, q = v => Math.sign(v) * Math.abs(v) ** .45; return at(x + q(Math.cos(t)) * l / 2, y + q(Math.sin(t)) * w / 2); });
-  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), soft: oval(L * 1.06, W * 1.18), core: oval(L * .9, W * .86), tires: [[.3, .43], [.3, -.43], [-.3, .43], [-.3, -.43]].map(([x, y]) => oval(L * .1, W * .16, x * L, y * W)) };
+  // marks set into the turntable. They turn with the car, so the whole platform looks like it's spinning.
+  const { D: P, R } = PLATE[plateFor(type)], on = (r, t) => { const x = r * Math.cos(t), y = r * Math.sin(t), d = P - (x * c + y * s); return [.5 + ROOM.F * (-x * s + y * c) / d, ROOM.horizon + ROOM.F * ROOM.cam / d * ROOM.aspect]; };
+  const marks = Array.from({ length: 60 }, (_, i) => { const t = i * 6 * RAD; return [on(R - .13, t), on(R - (i % 5 ? .22 : .34), t), i % 5 ? 0 : 1]; }), ringed = Array.from({ length: 121 }, (_, i) => on(R - .42, i * 3 * RAD));
+  return { marks, ringed, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), soft: oval(L * 1.06, W * 1.18), core: oval(L * .9, W * .86), tires: [[.3, .43], [.3, -.43], [-.3, .43], [-.3, -.43]].map(([x, y]) => oval(L * .1, W * .16, x * L, y * W)) };
 }
