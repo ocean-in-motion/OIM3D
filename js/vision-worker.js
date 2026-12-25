@@ -5,19 +5,24 @@ ort.env.wasm.numThreads = 1;
 const load = {};
 const model = n => load[n] ||= ort.InferenceSession.create(new URL(`../models/${n}.onnx`, import.meta.url).href, { executionProviders: ['wasm'] }).catch(e => { delete load[n]; throw e; });
 
-async function detect({ data, sw, sh }) {      // 416x416 RGBA, picture in the top-left sw x sh
+async function detect({ data, sw, sh, last }) {      // 416x416 RGBA, picture in the top-left sw x sh
   const s = await model('yolox_nano'), S = 416, n = S * S, x = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { x[i] = data[i * 4 + 2]; x[i + n] = data[i * 4 + 1]; x[i + 2 * n] = data[i * 4]; }
   const y = (await s.run({ images: new ort.Tensor('float32', x, [1, 3, S, S]) })).output.data;
-  let best = null, i = 0;
+  let best = null, same = null, i = 0;
   for (const st of [8, 16, 32]) for (let gy = 0; gy < S / st; gy++) for (let gx = 0; gx < S / st; gx++, i += 85) {
-    const sc = y[i + 4] * Math.max(y[i + 7], y[i + 10], y[i + 12]); // car, bus, truck
-    if (sc < .35) continue;
+    const sc = y[i + 4] * Math.max(y[i + 7], y[i + 10], y[i + 12], y[i + 13]); // car, bus, truck, and boat, which is what it calls some cars head-on
+    if (sc < (last ? .12 : .25)) continue;
     const cx = (y[i] + gx) * st / sw, cy = (y[i + 1] + gy) * st / sh, w = Math.exp(y[i + 2]) * st / sw, h = Math.exp(y[i + 3]) * st / sh;
     const rank = sc * Math.sqrt(w * h) * (1 - .9 * Math.min(1, Math.abs(cx - .5))); // the big one in the middle, not the row behind it
-    if (!best || rank > best.rank) best = { rank, sc, x0: Math.max(0, cx - w / 2), x1: Math.min(1, cx + w / 2), y0: Math.max(0, cy - h / 2), y1: Math.min(1, cy + h / 2) };
+    const q = { rank, sc, x0: Math.max(0, cx - w / 2), x1: Math.min(1, cx + w / 2), y0: Math.max(0, cy - h / 2), y1: Math.min(1, cy + h / 2) };
+    if (last) { // locked on: stay with the same car, even when another one in the lot looks clearer
+      const a = Math.max(0, Math.min(q.x1, last.x1) - Math.max(q.x0, last.x0)) * Math.max(0, Math.min(q.y1, last.y1) - Math.max(q.y0, last.y0)), A = b => (b.x1 - b.x0) * (b.y1 - b.y0), over = a / (A(q) + A(last) - a);
+      if (over > .5 && (!same || over * Math.sqrt(sc) > same.fit)) { q.fit = over * Math.sqrt(sc); same = q; }
+    }
+    if (sc >= .25 && (!best || rank > best.rank)) best = q;
   }
-  return best;
+  return last ? same : best;
 }
 async function mask({ data }) {                // 320x320 RGBA
   const s = await model('u2netp'), n = 320 * 320, x = new Float32Array(n * 3);

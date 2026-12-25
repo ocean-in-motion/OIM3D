@@ -10,12 +10,12 @@ const call = (op, arg, move) => new Promise((ok, no) => {
 });
 const canvas = (a, b) => Object.assign(document.createElement('canvas'), { width: a, height: b });
 let dc;
-export async function findCar(src, W, H) {
+export async function findCar(src, W, H, last) {
   dc ||= canvas(416, 416).getContext('2d', { willReadFrequently: true });
   const r = 416 / Math.max(W, H), sw = W * r, sh = H * r;
   dc.fillStyle = '#727272'; dc.fillRect(0, 0, 416, 416); dc.drawImage(src, 0, 0, sw, sh);
   const data = dc.getImageData(0, 0, 416, 416).data;
-  return call('detect', { data, sw, sh }, [data.buffer]);
+  return call('detect', { data, sw, sh, last }, [data.buffer]);
 }
 export const toBlob = (c, q = .9, type = 'image/jpeg') => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('The photo could not be saved')), type, q));
 export function shrink(src, W, H, max) { const r = Math.min(1, max / Math.max(W, H)), c = canvas(Math.round(W * r), Math.round(H * r)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c; }

@@ -10,8 +10,9 @@ export const NAMES = ['Front', 'Front, a step toward the driver side', 'Front co
 export const wrap = d => ((d % 360) + 540) % 360 - 180;
 
 // Where should the car sit in the frame from this angle? Returns fractions of the frame.
-export function target(type, angle, aspect, k = 1) {
-  const [L, W, H] = SIZES[type] || SIZES.car, D = L * F / 0.84 + W / 2, cam = 1.35;
+// `view` is how she really stood for the first photo (phone height, distance), so the lines ask for more of the same.
+export function target(type, angle, aspect, k = 1, view) {
+  const [L, W, H] = SIZES[type] || SIZES.car, D = (L * F / 0.84 + W / 2) * (view?.d ?? 1), cam = view?.h ?? 1.35;
   const c = Math.cos(angle * RAD), s = Math.sin(angle * RAD), pts = [];
   const add = (x, y, z) => { const d = D - (x * c + y * s); pts.push([F * (-x * s + y * c) / d, F * (cam - z) / d * aspect]); };
   for (const [x, y] of [[.5, .3], [.44, .47], [-.44, .47], [-.5, .3], [-.5, -.3], [-.44, -.47], [.44, -.47], [.5, -.3]]) { add(x * L, y * W, .32); add(x * L, y * W, H * .5); }
@@ -19,7 +20,7 @@ export function target(type, angle, aspect, k = 1) {
   for (const [x, y] of [[.08, .36], [-.36, .36], [-.36, -.36], [.08, -.36]]) add(x * L, y * W, H);
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const h = Math.min(.86, (Math.max(...ys) - Math.min(...ys)) * k), w = Math.min(.9, Math.max(...xs) - Math.min(...xs));
-  return { x0: .5 - w / 2, x1: .5 + w / 2, y0: .52 - h / 2, y1: .52 + h / 2, w, h };
+  return { x0: .5 - w / 2, x1: .5 + w / 2, y0: .52 - h / 2, y1: .52 + h / 2, w, h, mid: (Math.max(...xs) + Math.min(...xs)) / 2 }; // mid: how far the car's outline sits to one side when you face its middle
 }
 
 // Phone sensors to roll, tilt and heading, whichever way the screen is turned.
@@ -30,6 +31,20 @@ export function pose(alpha, beta, gamma, screenAngle) {
   const dx = -(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g));
   const dy = -(Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g));
   return { roll: Math.atan2(right, up) / RAD, pitch: Math.asin(Math.max(-1, Math.min(1, -uz))) / RAD, heading: Math.atan2(dy, dx) / RAD };
+}
+// How high the phone is (metres) and how far from the car (1 = the usual distance), worked out from where the
+// roof and tires sit in the picture and how the phone is tilted. Null when the car runs off the frame.
+export function measure(box, pitch, aspect, type, angle) {
+  if (!box || box.y0 < .015 || box.y1 > .985) return null;
+  const [L, W, H] = SIZES[type] || SIZES.car, c = Math.cos(angle * RAD), s = Math.sin(angle * RAD), down = y => Math.tan(Math.atan((y - .5) / aspect / F) - pitch * RAD);
+  const t0 = down(box.y0), t1 = down(box.y1), tire = Math.max(...[[.36, .47], [.36, -.47], [-.36, .47], [-.36, -.47]].map(([x, y]) => x * L * c + y * W * s)), roof = [[.08, .36], [.08, -.36], [-.36, .36], [-.36, -.36]].map(([x, y]) => x * L * c + y * W * s);
+  if (t1 - t0 < .08) return null; const solve = r => { const D = (H + t1 * tire - t0 * r) / (t1 - t0); return { h: t1 * (D - tire), d: D / (L * F / 0.84 + W / 2) }; };
+  let m = solve(Math.max(...roof)); if (m.h > H) m = solve(Math.min(...roof)); return m.h > .3 && m.h < 2.8 && m.d > .4 && m.d < 3 ? m : null;
+}
+// The height and distance to hold: mostly the whole set so far, nudged by the last photo so a small error can't build up.
+export function hold(cams) {
+  if (!cams.length) return null; const mid = k => { const a = cams.map(c => c[k]).sort((x, y) => x - y), n = a.length; return (a[(n - 1) >> 1] + a[n >> 1]) / 2; };
+  return { h: Math.max(.6, Math.min(2.2, (mid('h') + cams.at(-1).h) / 2)), d: Math.max(.9, Math.min(1.35, mid('d'))) };
 }
 // How far off-centre the car is, as an angle.
 export const offAngle = off => Math.atan(off / F) / RAD;
